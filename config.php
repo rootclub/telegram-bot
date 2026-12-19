@@ -35,6 +35,12 @@ define('OLLAMA_TOP_K', 64);
 define('SILENCE_DURATION', 120); // Durata del silenzio in secondi (2 minuti)
 define('RESPONSE_PROBABILITY', 0.8); // Probabilità di risposta (80%)
 
+// Interruttore generale delle funzioni generative (dispatcher, sub-agenti, vision,
+// TTS, suggerimento comandi). Spento resta solo la parte deterministica: ordini,
+// eventi, menù, help. È il DEFAULT: l'override a caldo è /ai on|off (solo admin),
+// che scrive in bot_state['generative_enabled'] e vince su questa costante.
+define('GENERATIVE_ENABLED', false);
+
 // TTS via qwen-tts (voice clone con profilo Bender)
 define('TTS_ENABLED', true);  // Abilita/disabilita pulsante "Ascolta" sulle risposte AI
 define('TTS_VOICE_PROFILE', 'bender');

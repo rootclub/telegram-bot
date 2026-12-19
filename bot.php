@@ -3,6 +3,7 @@ include "config.php";
 include "include/database.php";
 include "include/api.php";
 include "include/logger.php";
+include "include/generative.php";
 include "include/telegram.php";
 include "include/image.php";
 include "include/help.php";

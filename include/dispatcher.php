@@ -4,22 +4,37 @@
 /////////////////////////////////////////////////////////////////
 
 require_once __DIR__ . '/logger.php';
+require_once __DIR__ . '/generative.php';
 
 /**
  * Carica il registry degli agenti da include/agents/{id}/agent.php
  * Ogni file ritorna un array con: id, description, parameters, handler, ecc.
  * Ogni agente è una directory autocontenuta (declaration, schema, workflow, helper).
+ *
+ * Con le funzioni generative spente (vedi generative.php) gli agenti finiscono in
+ * 'disabled' invece che in 'agents'. Il file viene comunque require'd — le funzioni
+ * helper definite a require-time (saveImageLog, handlePollAnswer, ...) sono usate
+ * anche fuori dal dispatcher e devono restare definite in ogni caso. Un agente è
+ * generativo per default: un agente nuovo che si dimentica il flag viene spento
+ * insieme agli altri, che è l'errore meno dannoso dei due.
  */
 function loadAgentRegistry(): array {
     static $registry = null;
     if ($registry !== null) return $registry;
 
-    $registry = ['agents' => [], 'default' => null, 'enrichments' => []];
+    $registry = ['agents' => [], 'disabled' => [], 'default' => null, 'enrichments' => []];
     $agentDir = __DIR__ . '/agents/';
+    $generative = generativeEnabled();
 
     foreach (glob($agentDir . '*/agent.php') as $file) {
         $agent = require $file;
         if (!is_array($agent) || empty($agent['id'])) continue;
+
+        $eGenerativo = !array_key_exists('generative', $agent) || !empty($agent['generative']);
+        if ($eGenerativo && !$generative) {
+            $registry['disabled'][$agent['id']] = $agent;
+            continue;
+        }
 
         $registry['agents'][$agent['id']] = $agent;
 
@@ -41,7 +56,10 @@ function loadAgentRegistry(): array {
  */
 function initAgentSchemas(SQLite3 $db): void {
     $registry = loadAgentRegistry();
-    foreach ($registry['agents'] as $id => $agent) {
+    // Anche gli agenti spenti: le loro tabelle devono esserci comunque, altrimenti
+    // riaccendere l'interruttore vorrebbe dire ritrovarsi errori SQL al primo uso.
+    $tutti = $registry['agents'] + $registry['disabled'];
+    foreach ($tutti as $id => $agent) {
         if (empty($agent['schema']) || !is_callable($agent['schema'])) continue;
         try {
             ($agent['schema'])($db);
@@ -87,6 +105,22 @@ function dispatchAgentCommand(string $text, array $ctx): ?array {
             }
         }
     }
+
+    // Comandi degli agenti spenti: si risponde che la funzione è spenta invece di
+    // lasciarli cadere nel fallback dei comandi sconosciuti, che direbbe la cosa
+    // sbagliata ("non conosco questo comando") su un comando che esiste eccome.
+    foreach ($registry['disabled'] as $id => $agent) {
+        if (empty($agent['commands']) || !is_array($agent['commands'])) continue;
+        foreach ($agent['commands'] as $cmd) {
+            $pattern = $cmd['pattern'] ?? null;
+            if (!$pattern) continue;
+            if (preg_match($pattern, $text)) {
+                logLine('dispatcher', "slash cmd su agente spento: agent={$id} text=" . substr($text, 0, 100));
+                return ['response' => generativeOffMessage()];
+            }
+        }
+    }
+
     return null;
 }
 
@@ -290,6 +324,20 @@ function classifyIntent(string $message, int $chatID = 0, string $situationHint 
  * @param array  $ctx      Contesto: chatID, chatType, message, userName, fromId, firstName, messageId
  */
 function dispatchIntent(string $message, array $ctx): void {
+    // Con le funzioni generative spente non si classifica nemmeno: classifyIntent()
+    // è a sua volta una chiamata al modello, quindi il controllo va prima di tutto.
+    // Si risponde comunque: chi ha appena nominato il bot merita di sapere che è in
+    // modalità ridotta, non un silenzio indistinguibile da un guasto.
+    if (!generativeEnabled()) {
+        $options = [];
+        if ($ctx['chatType'] !== 'private') {
+            $options['reply_to_message_id'] = $ctx['messageId'];
+        }
+        sendTelegramMessage($ctx['chatID'], generativeOffMessage(), $options);
+        logLine('dispatcher', 'funzioni generative spente, dispatch saltato');
+        return;
+    }
+
     $registry = loadAgentRegistry();
 
     // Hint per il classifier: se il messaggio è una reply a un'immagine, glielo
@@ -384,7 +432,7 @@ function sendAgentResponse(?array $result, array $ctx): void {
 
     $options = ['parse_mode' => 'HTML'];
 
-    if (TTS_ENABLED && !$isError) {
+    if (ttsEnabled() && !$isError) {
         $options['reply_markup'] = json_encode([
             'inline_keyboard' => [[
                 ['text' => "\xF0\x9F\x94\x8A Ascolta", 'callback_data' => 'tts']

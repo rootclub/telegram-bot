@@ -8,11 +8,18 @@ function _start($chatType){
 }
 
 function _help(){
+	// La riga sulla chiacchierata con @root la si mostra solo se c'è davvero
+	// qualcuno che risponde: un help che promette funzioni spente è peggio di un
+	// help più corto.
+	$rigaChat = generativeEnabled()
+		? "@root seguito da un messaggio per parlare con me (usa Ollama, gira sul PC di Lamberto quindi quando è spento non rispondo)\n"
+		: "";
+
 	$core = "Ecco cosa posso fare:
 /info - Informazioni sul gruppo
 /regole - Mostra le regole del gruppo
-@root seguito da un messaggio per parlare con me (usa Ollama, gira sul PC di Lamberto quindi quando è spento non rispondo)
-/stats - classifica delle parolacce del gruppo
+/ai - stato delle funzioni AI; /ai on oppure /ai off per accenderle o spegnerle (solo admin)
+{$rigaChat}/stats - classifica delle parolacce del gruppo
 
 Posso aiutare per raccogliere gli ordini per le cene al root, ecco i comandi:
 /mangerei [pietanza] - crea nuovo ordine o sostituisce la tua pietanza nell'ordine odierno
@@ -53,6 +60,15 @@ Posso anche gestire eventi speciali (corsi, cene, talk):
 	if (!empty($agentSections)) {
 		$core .= "\n\n" . implode("\n\n", $agentSections);
 	}
+
+	// A interruttore spento il registro degli agenti generativi è vuoto, quindi le
+	// loro sezioni sono già sparite da sole: qui si dice solo perché. I comandi che
+	// funzionano sono nell'elenco qui sopra, quindi la riga può permettersi di
+	// essere solo una battuta.
+	if (!generativeEnabled()) {
+		$core .= "\n\nGiro giro tooonnnnddddooooo....";
+	}
+
 	return $core;
 }
 

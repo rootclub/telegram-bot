@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/QBertClient.php';
 require_once __DIR__ . '/logger.php';
+require_once __DIR__ . '/generative.php';  // interruttore generale delle funzioni generative
 require_once __DIR__ . '/wikipedia.php';  // getWikipediaContext() qui sotto ne usa le funzioni
 
 /**
@@ -533,6 +534,15 @@ function getWikipediaContext($searchTerm) {
  */
 function analyzeImage($fileId, $caption = '', $chatId = null) {
     $logFile = logPath('debug');
+
+    // Interruttore generale: i due call site in bot.php passano di qui, quindi il
+    // controllo sta qui una volta sola invece che duplicato prima di ogni chiamata.
+    // null è già il valore di "non ho capito l'immagine": i chiamanti lo gestiscono.
+    if (!generativeEnabled()) {
+        file_put_contents($logFile, "=== analyzeImage SKIP (funzioni generative spente) ===\n", FILE_APPEND);
+        return null;
+    }
+
     file_put_contents($logFile, "=== analyzeImage START ===\n", FILE_APPEND);
     file_put_contents($logFile, "fileId=$fileId\n", FILE_APPEND);
     file_put_contents($logFile, "caption=" . substr($caption, 0, 50) . "\n", FILE_APPEND);
@@ -2608,7 +2618,10 @@ function handleTTSCallback($callbackQuery) {
     $messageId = $message['message_id'];
     $text = $message['text'] ?? '';
 
-    if (!TTS_ENABLED) {
+    // ttsEnabled() copre sia TTS_ENABLED sia l'interruttore generale: i pulsanti
+    // già in chat da prima dello spegnimento restano cliccabili, e devono trovare
+    // un rifiuto pulito invece di una chiamata alla voce clone.
+    if (!ttsEnabled()) {
         makeAPIRequest('answerCallbackQuery', [
             'callback_query_id' => $callbackId,
             'text' => 'TTS non disponibile al momento.',
@@ -2742,6 +2755,11 @@ function handleTTSCallback($callbackQuery) {
 }
 
 function _suggerisci_comando($comandoErrato, $chatId = null) {
+    // Stessa frase che questa funzione usa già quando il modello non risponde.
+    if (!generativeEnabled()) {
+        return "Il comando che hai inserito non lo conosco, controlla meglio cosa hai digitato. Usa /help per vedere i comandi disponibili.";
+    }
+
     $model = OLLAMA_MODEL;
 
     // Ottieni l'help del bot

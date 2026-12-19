@@ -44,7 +44,7 @@ function recordMessage($userId, $text) {
 
 function sendPrivateResponse($userId, $text, $chatId = null) {
     $options = [];
-    if (TTS_ENABLED) {
+    if (ttsEnabled()) {
         $options['reply_markup'] = json_encode([
             'inline_keyboard' => [[
                 ['text' => "\xF0\x9F\x94\x8A Ascolta", 'callback_data' => 'tts']
@@ -138,7 +138,7 @@ function processMessage($message) {
                     ? $agentCmdResult['response']
                     : new TelegramHtml((string)$agentCmdResult['response']);
                 $options = [];
-                if (TTS_ENABLED) {
+                if (ttsEnabled()) {
                     $options['reply_markup'] = json_encode([
                         'inline_keyboard' => [[
                             ['text' => "\xF0\x9F\x94\x8A Ascolta", 'callback_data' => 'tts']
@@ -166,9 +166,15 @@ function processMessage($message) {
     if ($profanity_response !== null) {
         $response = $profanity_response;
 
-    } elseif (is_porto_al_root($text)) {
+    } elseif (preg_match('/^\/ai(?:@rootbotbot)?(?:\s+(\S+))?\s*$/ui', $text, $aiSwitchMatch)) {
+        $response = _interruttore_ai($aiSwitchMatch[1] ?? '', $fromId);
+
+    // Il "porto al root" è due chiamate al modello (classificazione + generazione):
+    // segue l'interruttore. Il controllo sta qui e non dentro l'handler perché così
+    // il messaggio prosegue lungo la catena invece di essere ingoiato da questo ramo.
+    } elseif (generativeEnabled() && is_porto_al_root($text)) {
         $response = handle_porto_al_root($message);
-        
+
     }elseif ($text == '/start' || $text == '/start@rootbotbot') {
         $response = _start($chatType);
         
@@ -288,7 +294,7 @@ function processMessage($message) {
         dispatchIntent($text, $messageContext);
         return;
 
-    } elseif (preg_match('/^\/saluto(?:@rootbotbot)?(?:\s+-(\d+))?$/', $text, $salutoMatches)) {
+    } elseif (generativeEnabled() && preg_match('/^\/saluto(?:@rootbotbot)?(?:\s+-(\d+))?$/', $text, $salutoMatches)) {
         // Comando sperimentale - output in chat privata
         // Supporta /saluto, /saluto -1 (ieri), /saluto -2 (altroieri), ecc.
         $daysAgo = isset($salutoMatches[1]) ? (int)$salutoMatches[1] : 0;
@@ -320,7 +326,7 @@ function processMessage($message) {
         sendPrivateResponse($fromId, $saluto, $fallbackChatId);
         return; // Nessuna risposta nel gruppo
 
-    } elseif (preg_match('/^\/dj(?:@rootbotbot)?(?:\s+-(\d+))?$/', $text, $djMatches)) {
+    } elseif (generativeEnabled() && preg_match('/^\/dj(?:@rootbotbot)?(?:\s+-(\d+))?$/', $text, $djMatches)) {
         // Comando sperimentale DJ - output in chat privata
         // Supporta /dj, /dj -1 (1 ora fa), /dj -2 (2 ore fa), ecc.
         $hoursAgo = isset($djMatches[1]) ? (int)$djMatches[1] : 0;
@@ -365,7 +371,7 @@ function processMessage($message) {
         // (es. _suggerisci_comando ritorna output LLM, andrebbe string plain).
         $payload = $response instanceof TelegramHtml ? $response : new TelegramHtml((string)$response);
         $options = [];
-        if (TTS_ENABLED) {
+        if (ttsEnabled()) {
             $options['reply_markup'] = json_encode([
                 'inline_keyboard' => [[
                     ['text' => "\xF0\x9F\x94\x8A Ascolta", 'callback_data' => 'tts']
